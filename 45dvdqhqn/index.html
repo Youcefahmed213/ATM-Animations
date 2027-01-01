@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="fr" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ATM Opérations Aériennes — Dr. MEDJADI | Simulateur Radar ATC</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        atc: {
+                            bg: '#060b12',
+                            panel: '#0d1522',
+                            border: '#1e2d42',
+                            grid: '#13263d',
+                            cyan: '#06b6d4',
+                            amber: '#f59e0b',
+                            safe: '#10b981',
+                            warn: '#f97316',
+                            danger: '#ef4444'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #060b12;
+            color: #e2e8f0;
+            user-select: none;
+        }
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 16px;
+            width: 16px;
+            border-radius: 50%;
+            margin-top: -6px;
+            cursor: pointer;
+            transition: transform 0.1s;
+        }
+        input[type=range]::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+        }
+        input[type=range].slider-cyan::-webkit-slider-thumb {
+            background: #06b6d4;
+            box-shadow: 0 0 8px rgba(6, 182, 212, 0.8);
+        }
+        input[type=range].slider-amber::-webkit-slider-thumb {
+            background: #f59e0b;
+            box-shadow: 0 0 8px rgba(245, 158, 11, 0.8);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 4px;
+            cursor: pointer;
+            background: #1e2d42;
+            border-radius: 2px;
+        }
+        @keyframes pulse-danger {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); border-color: #ef4444; }
+            50% { box-shadow: 0 0 20px 4px rgba(239, 68, 68, 0.4); border-color: #fca5a5; }
+        }
+        .status-conflict {
+            animation: pulse-danger 1s infinite;
+        }
+        canvas {
+            touch-action: none;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col font-sans overflow-x-hidden">
+
+    <!-- Header / Bandeau d'état dynamique -->
+    <header class="bg-atc-panel border-b border-atc-border px-4 py-3 flex flex-col md:flex-row items-center justify-between gap-3 shrink-0">
+        <div class="flex items-center gap-3 w-full md:w-auto">
+            <div class="w-3 h-3 rounded-full bg-cyan-500 animate-pulse shadow-[0_0_8px_#06b6d4]"></div>
+            <div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <h1 class="text-base md:text-lg font-bold tracking-wider text-slate-100 uppercase">
+                        Simulateur Radar ATC <span class="text-cyan-400 font-mono text-sm font-normal">| STCA</span>
+                    </h1>
+                    <span class="px-2 py-0.5 rounded bg-cyan-950/80 border border-cyan-700/60 text-[11px] font-mono text-cyan-300">
+                        ATM opérations aériennes
+                    </span>
+                </div>
+                <p class="text-xs text-slate-400">
+                    Enseignant : <span class="text-slate-200 font-semibold">Dr. MEDJADI</span> — Détection de conflits &amp; séparation en route
+                </p>
+            </div>
+        </div>
+
+        <!-- Bandeau d'état central -->
+        <div id="status-banner" class="w-full md:w-auto px-6 py-2 rounded-lg border-2 flex items-center justify-center gap-3 transition-colors duration-300 bg-emerald-950/60 border-emerald-500 text-emerald-400">
+            <span id="status-icon" class="w-3 h-3 rounded-full bg-emerald-400"></span>
+            <span id="status-text" class="font-mono font-bold text-sm md:text-base tracking-widest uppercase">SÉPARATION ASSURÉE</span>
+        </div>
+
+        <!-- Temps simulé -->
+        <div class="hidden md:flex items-center gap-4 font-mono text-sm text-slate-300 bg-slate-900/80 px-4 py-1.5 rounded-lg border border-atc-border">
+            <div>
+                <span class="text-slate-500 text-xs block">TEMPS SIM</span>
+                <span id="sim-clock" class="font-bold text-cyan-300">T+00:00</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Layout -->
+    <main class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 p-4 max-w-[1600px] w-full mx-auto">
+
+        <!-- Colonne Gauche / Principale : Radar + Profil Vertical -->
+        <div class="lg:col-span-8 flex flex-col gap-4">
+
+            <!-- Vue Radar Horizontale -->
+            <div class="relative bg-atc-bg rounded-xl border border-atc-border overflow-hidden shadow-2xl flex flex-col">
+                <div class="absolute top-3 left-3 z-10 flex flex-wrap items-center gap-2 pointer-events-none">
+                    <span class="px-2.5 py-1 rounded bg-slate-900/80 border border-atc-border text-[11px] font-mono text-slate-300 backdrop-blur">
+                        VUE RADAR HORIZONTALE (60 NM × 40 NM)
+                    </span>
+                    <span class="px-2.5 py-1 rounded bg-slate-900/80 border border-atc-border text-[11px] font-mono text-slate-400 backdrop-blur">
+                        Échelle : 10 NM / cercle
+                    </span>
+                </div>
+                <div class="absolute top-3 right-3 z-10 pointer-events-none text-right">
+                    <span class="px-2 py-1 rounded bg-slate-900/80 border border-atc-border text-[10px] font-mono text-emerald-400 backdrop-blur">
+                        MIN. HORIZ : 5.0 NM
+                    </span>
+                </div>
+                <div class="w-full h-[380px] sm:h-[460px] lg:h-[500px] relative" id="radar-container">
+                    <canvas id="radarCanvas" class="w-full h-full block"></canvas>
+                </div>
+            </div>
+
+            <!-- Vue Profil Vertical -->
+            <div class="relative bg-atc-panel rounded-xl border border-atc-border overflow-hidden shadow-lg p-3">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs font-mono font-semibold text-slate-300 tracking-wider">PROFIL VERTICAL (COUPE LATÉRALE)</span>
+                    <span class="text-[11px] font-mono text-emerald-400 bg-emerald-950/50 border border-emerald-800/60 px-2 py-0.5 rounded">
+                        MIN. VERT : 1000 FT (10 FL)
+                    </span>
+                </div>
+                <div class="w-full h-[140px] sm:h-[160px] relative" id="vertical-container">
+                    <canvas id="verticalCanvas" class="w-full h-full block"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- Colonne Droite : Indicateurs & Panneau de Contrôle -->
+        <div class="lg:col-span-4 flex flex-col gap-4">
+
+            <!-- Indicateurs de Séparation & CPA en temps réel -->
+            <div class="bg-atc-panel rounded-xl border border-atc-border p-4 shadow-lg">
+                <h2 class="text-xs font-mono font-semibold text-slate-400 uppercase tracking-wider mb-3 border-b border-atc-border pb-2">
+                    Télémétrie &amp; Séparation Temps Réel
+                </h2>
+                <div class="grid grid-cols-2 gap-3 font-mono">
+                    <div id="card-hsep" class="bg-slate-900/80 border border-atc-border rounded-lg p-3 transition-colors">
+                        <div class="text-[11px] text-slate-400">SÉP. HORIZONTALE</div>
+                        <div class="text-xl font-bold text-slate-100 mt-1" id="val-hsep">--.- <span class="text-xs font-normal text-slate-400">NM</span></div>
+                        <div class="text-[10px] text-slate-500 mt-0.5">Seuil : ≥ 5.0 NM</div>
+                    </div>
+                    <div id="card-vsep" class="bg-slate-900/80 border border-atc-border rounded-lg p-3 transition-colors">
+                        <div class="text-[11px] text-slate-400">SÉP. VERTICALE</div>
+                        <div class="text-xl font-bold text-slate-100 mt-1" id="val-vsep">---- <span class="text-xs font-normal text-slate-400">FT</span></div>
+                        <div class="text-[10px] text-slate-500 mt-0.5">Seuil : ≥ 1000 FT</div>
+                    </div>
+                    <div class="bg-slate-900/80 border border-atc-border rounded-lg p-3">
+                        <div class="text-[11px] text-slate-400">DIST. AU CPA (PRÉD.)</div>
+                        <div class="text-lg font-bold text-cyan-400 mt-1" id="val-cpa-dist">--.- <span class="text-xs font-normal text-slate-400">NM</span></div>
+                        <div class="text-[10px] text-slate-500 mt-0.5">Rapprochement max.</div>
+                    </div>
+                    <div class="bg-slate-900/80 border border-atc-border rounded-lg p-3">
+                        <div class="text-[11px] text-slate-400">TEMPS AVANT CPA</div>
+                        <div class="text-lg font-bold text-amber-400 mt-1" id="val-cpa-time">--:--</div>
+                        <div class="text-[10px] text-slate-500 mt-0.5" id="val-cpa-status">En approche</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Contrôles de Simulation -->
+            <div class="bg-atc-panel rounded-xl border border-atc-border p-4 shadow-lg">
+                <h2 class="text-xs font-mono font-semibold text-slate-400 uppercase tracking-wider mb-3 border-b border-atc-border pb-2">
+                    Contrôle de la Simulation
+                </h2>
+                <div class="flex items-center gap-2 mb-4">
+                    <button id="btn-play-pause" class="flex-1 bg-cyan-600 hover:bg-cyan-500 text-white font-semibold py-2.5 px-4 rounded-lg transition flex items-center justify-center gap-2 text-sm shadow-md">
+                        <svg id="icon-play" class="w-4 h-4 hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                        <svg id="icon-pause" class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+                        <span id="btn-play-text">Pause</span>
+                    </button>
+                    <button id="btn-reset" class="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-semibold py-2.5 px-4 rounded-lg transition text-sm">
+                        Réinitialiser
+                    </button>
+                </div>
+
+                <div>
+                    <div class="flex justify-between text-xs font-mono text-slate-400 mb-2">
+                        <span>Vitesse de simulation</span>
+                        <span class="text-cyan-400 font-bold" id="val-timescale">1x</span>
+                    </div>
+                    <div class="grid grid-cols-4 gap-2">
+                        <button data-speed="1" class="speed-btn bg-cyan-600 text-white border border-cyan-400 py-1.5 rounded text-xs font-mono font-bold transition">1x</button>
+                        <button data-speed="2" class="speed-btn bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700 py-1.5 rounded text-xs font-mono font-bold transition">2x</button>
+                        <button data-speed="5" class="speed-btn bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700 py-1.5 rounded text-xs font-mono font-bold transition">5x</button>
+                        <button data-speed="10" class="speed-btn bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700 py-1.5 rounded text-xs font-mono font-bold transition">10x</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Commandes Aéronef A -->
+            <div class="bg-atc-panel rounded-xl border border-cyan-900/80 p-4 shadow-lg relative overflow-hidden">
+                <div class="absolute top-0 left-0 w-1 h-full bg-cyan-500"></div>
+                <div class="flex items-center justify-between mb-3">
+                    <div class="flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-cyan-400"></span>
+                        <h3 class="font-mono font-bold text-cyan-400 text-sm">VOL A — AFR124</h3>
+                    </div>
+                    <span class="text-[11px] font-mono text-slate-400">Cap 090° (Est)</span>
+                </div>
+
+                <div class="mb-4">
+                    <div class="flex justify-between text-xs font-mono mb-1.5">
+                        <span class="text-slate-300">Vitesse propre (TAS)</span>
+                        <span class="text-cyan-300 font-bold" id="disp-spd-a">420 kt</span>
+                    </div>
+                    <input type="range" id="ctrl-spd-a" min="250" max="550" step="10" value="420" class="w-full slider-cyan">
+                    <div class="flex justify-between text-[10px] font-mono text-slate-500 mt-1">
+                        <span>250 kt</span>
+                        <span>400 kt</span>
+                        <span>550 kt</span>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="flex justify-between text-xs font-mono mb-1.5">
+                        <span class="text-slate-300">Niveau de vol (FL)</span>
+                        <span class="text-cyan-300 font-bold" id="disp-fl-a">FL320 (32 000 ft)</span>
+                    </div>
+                    <input type="range" id="ctrl-fl-a" min="280" max="380" step="5" value="320" class="w-full slider-cyan">
+                    <div class="flex justify-between text-[10px] font-mono text-slate-500 mt-1">
+                        <span>FL280</span>
+                        <span>FL330</span>
+                        <span>FL380</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Commandes Aéronef B -->
+            <div class="bg-atc-panel rounded-xl border border-amber-900/80 p-4 shadow-lg relative overflow-hidden">
+                <div class="absolute top-0 left-0 w-1 h-full bg-amber-500"></div>
+                <div class="flex items-center justify-between mb-3">
+                    <div class="flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+                        <h3 class="font-mono font-bold text-amber-400 text-sm">VOL B — DAH405</h3>
+                    </div>
+                    <span class="text-[11px] font-mono text-slate-400">Cap 315° (NO)</span>
+                </div>
+
+                <div class="mb-4">
+                    <div class="flex justify-between text-xs font-mono mb-1.5">
+                        <span class="text-slate-300">Vitesse propre (TAS)</span>
+                        <span class="text-amber-300 font-bold" id="disp-spd-b">450 kt</span>
+                    </div>
+                    <input type="range" id="ctrl-spd-b" min="250" max="550" step="10" value="450" class="w-full slider-amber">
+                </div>
+
+                <div>
+                    <div class="flex justify-between text-xs font-mono mb-1.5">
+                        <span class="text-slate-300">Niveau de vol (FL)</span>
+                        <span class="text-amber-300 font-bold" id="disp-fl-b">FL320 (32 000 ft)</span>
+                    </div>
+                    <input type="range" id="ctrl-fl-b" min="280" max="380" step="5" value="320" class="w-full slider-amber">
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- Pied de page pédagogique -->
+    <footer class="bg-atc-panel border-t border-atc-border px-4 py-2.5 text-xs font-mono text-slate-400 flex flex-col sm:flex-row items-center justify-between gap-2 shrink-0">
+        <div>
+            <span class="text-slate-200 font-semibold">Dr. MEDJADI</span> — Cours : <span class="text-cyan-300">ATM opérations aériennes</span>
+        </div>
+        <div class="text-slate-500">
+            Support pédagogique interactif • CPA &amp; STCA
+        </div>
+    </footer>
+
+    <script>
+        const MIN_H_SEP = 5.0;
+        const MIN_V_SEP = 1000;
+        const WORLD_WIDTH_NM = 60;
+        const WORLD_HEIGHT_NM = 40;
+
+        let isPlaying = true;
+        let timeScale = 1;
+        let simTimeSec = 0;
+        let lastFrameTime = performance.now();
+
+        const initialAircraftState = () => ({
+            A: {
+                id: 'AFR124',
+                label: 'A',
+                x: -22, y: 0,
+                heading: 90,
+                speed: 420,
+                fl: 320,
+                targetFl: 320,
+                color: '#06b6d4',
+                trail: []
+            },
+            B: {
+                id: 'DAH405',
+                label: 'B',
+                x: 16.5, y: 16.5,
+                heading: 315,
+                speed: 450,
+                fl: 320,
+                targetFl: 320,
+                color: '#f59e0b',
+                trail: []
+            }
+        });
+
+        let state = initialAircraftState();
+        let trailTimer = 0;
+
+        const radarCanvas = document.getElementById('radarCanvas');
+        const radarCtx = radarCanvas.getContext('2d');
+        const verticalCanvas = document.getElementById('verticalCanvas');
+        const verticalCtx = verticalCanvas.getContext('2d');
+
+        const statusBanner = document.getElementById('status-banner');
+        const statusIcon = document.getElementById('status-icon');
+        const statusText = document.getElementById('status-text');
+        const simClock = document.getElementById('sim-clock');
+
+        const valHsep = document.getElementById('val-hsep');
+        const valVsep = document.getElementById('val-vsep');
+        const valCpaDist = document.getElementById('val-cpa-dist');
+        const valCpaTime = document.getElementById('val-cpa-time');
+        const valCpaStatus = document.getElementById('val-cpa-status');
+        const cardHsep = document.getElementById('card-hsep');
+        const cardVsep = document.getElementById('card-vsep');
+
+        const btnPlayPause = document.getElementById('btn-play-pause');
+        const btnPlayText = document.getElementById('btn-play-text');
+        const iconPlay = document.getElementById('icon-play');
+        const iconPause = document.getElementById('icon-pause');
+        const btnReset = document.getElementById('btn-reset');
+        const speedBtns = document.querySelectorAll('.speed-btn');
+        const valTimescale = document.getElementById('val-timescale');
+
+        const ctrlSpdA = document.getElementById('ctrl-spd-a');
+        const dispSpdA = document.getElementById('disp-spd-a');
+        const ctrlFlA = document.getElementById('ctrl-fl-a');
+        const dispFlA = document.getElementById('disp-fl-a');
+
+        const ctrlSpdB = document.getElementById('ctrl-spd-b');
+        const dispSpdB = document.getElementById('disp-spd-b');
+        const ctrlFlB = document.getElementById('ctrl-fl-b');
+        const dispFlB = document.getElementById('disp-fl-b');
+
+        function resizeCanvases() {
+            const dpr = window.devicePixelRatio || 1;
+            const rRect = document.getElementById('radar-container').getBoundingClientRect();
+            radarCanvas.width = rRect.width * dpr;
+            radarCanvas.height = rRect.height * dpr;
+            radarCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+            const vRect = document.getElementById('vertical-container').getBoundingClientRect();
+            verticalCanvas.width = vRect.width * dpr;
+            verticalCanvas.height = vRect.height * dpr;
+            verticalCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+        window.addEventListener('resize', resizeCanvases);
+
+        function getVelocityComponents(ac) {
+            const rad = (ac.heading * Math.PI) / 180;
+            const speedNmPerSec = ac.speed / 3600;
+            return {
+                vx: Math.sin(rad) * speedNmPerSec,
+                vy: -Math.cos(rad) * speedNmPerSec
+            };
+        }
+
+        function formatTime(seconds) {
+            const s = Math.max(0, Math.floor(seconds));
+            const mins = Math.floor(s / 60);
+            const secs = s % 60;
+            return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+        }
+
+        function calculateCPA(a, b) {
+            const vA = getVelocityComponents(a);
+            const vB = getVelocityComponents(b);
+            const rx = b.x - a.x;
+            const ry = b.y - a.y;
+            const dvx = vB.vx - vA.vx;
+            const dvy = vB.vy - vA.vy;
+            const dv2 = dvx * dvx + dvy * dvy;
+
+            let tCPA = 0;
+            if (dv2 > 1e-10) {
+                tCPA = -(rx * dvx + ry * dvy) / dv2;
+            }
+
+            const distNow = Math.hypot(rx, ry);
+            const tClamped = Math.max(0, tCPA);
+
+            const cpaAx = a.x + vA.vx * tClamped;
+            const cpaAy = a.y + vA.vy * tClamped;
+            const cpaBx = b.x + vB.vx * tClamped;
+            const cpaBy = b.y + vB.vy * tClamped;
+            const distCPA = Math.hypot(cpaBx - cpaAx, cpaBy - cpaAy);
+
+            return { tCPA, distNow, distCPA, cpaA: { x: cpaAx, y: cpaAy }, cpaB: { x: cpaBx, y: cpaBy } };
+        }
+
+        btnPlayPause.addEventListener('click', () => {
+            isPlaying = !isPlaying;
+            btnPlayText.textContent = isPlaying ? 'Pause' : 'Reprendre';
+            iconPlay.classList.toggle('hidden', isPlaying);
+            iconPause.classList.toggle('hidden', !isPlaying);
+        });
+
+        btnReset.addEventListener('click', () => {
+            state = initialAircraftState();
+            simTimeSec = 0;
+            trailTimer = 0;
+            ctrlSpdA.value = state.A.speed;
+            ctrlFlA.value = state.A.targetFl;
+            ctrlSpdB.value = state.B.speed;
+            ctrlFlB.value = state.B.targetFl;
+            updateLabels();
+        });
+
+        speedBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                timeScale = Number(btn.dataset.speed);
+                valTimescale.textContent = `${timeScale}x`;
+                speedBtns.forEach(b => {
+                    b.className = 'speed-btn bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700 py-1.5 rounded text-xs font-mono font-bold transition';
+                });
+                btn.className = 'speed-btn bg-cyan-600 text-white border border-cyan-400 py-1.5 rounded text-xs font-mono font-bold transition';
+            });
+        });
+
+        function updateLabels() {
+            dispSpdA.textContent = `${state.A.speed} kt`;
+            dispFlA.textContent = `FL${state.A.targetFl} (${(state.A.targetFl * 100).toLocaleString('fr-FR')} ft)`;
+            dispSpdB.textContent = `${state.B.speed} kt`;
+            dispFlB.textContent = `FL${state.B.targetFl} (${(state.B.targetFl * 100).toLocaleString('fr-FR')} ft)`;
+        }
+
+        ctrlSpdA.addEventListener('input', (e) => { state.A.speed = Number(e.target.value); updateLabels(); });
+        ctrlFlA.addEventListener('input', (e) => { state.A.targetFl = Number(e.target.value); state.A.fl = state.A.targetFl; updateLabels(); });
+        ctrlSpdB.addEventListener('input', (e) => { state.B.speed = Number(e.target.value); updateLabels(); });
+        ctrlFlB.addEventListener('input', (e) => { state.B.targetFl = Number(e.target.value); state.B.fl = state.B.targetFl; updateLabels(); });
+
+        function update(dt) {
+            if (!isPlaying) return;
+            const simDt = dt * timeScale;
+            simTimeSec += simDt;
+
+            ['A', 'B'].forEach(key => {
+                const ac = state[key];
+                const v = getVelocityComponents(ac);
+                ac.x += v.vx * simDt;
+                ac.y += v.vy * simDt;
+            });
+
+            trailTimer += simDt;
+            if (trailTimer >= 2.5) {
+                trailTimer = 0;
+                state.A.trail.push({ x: state.A.x, y: state.A.y });
+                state.B.trail.push({ x: state.B.x, y: state.B.y });
+                if (state.A.trail.length > 40) state.A.trail.shift();
+                if (state.B.trail.length > 40) state.B.trail.shift();
+            }
+
+            if (Math.abs(state.A.x) > 45 || Math.abs(state.B.x) > 45) {
+                btnReset.click();
+            }
+        }
+
+        function updateTelemetry(cpa) {
+            const hSep = cpa.distNow;
+            const vSep = Math.abs(state.A.fl - state.B.fl) * 100;
+
+            simClock.textContent = `T+${formatTime(simTimeSec)}`;
+            valHsep.innerHTML = `${hSep.toFixed(1)} <span class="text-xs font-normal text-slate-400">NM</span>`;
+            valVsep.innerHTML = `${vSep} <span class="text-xs font-normal text-slate-400">FT</span>`;
+            valCpaDist.innerHTML = `${cpa.distCPA.toFixed(1)} <span class="text-xs font-normal text-slate-400">NM</span>`;
+
+            if (cpa.tCPA > 0) {
+                valCpaTime.textContent = formatTime(cpa.tCPA);
+                valCpaStatus.textContent = 'En approche';
+            } else {
+                valCpaTime.textContent = '00:00';
+                valCpaStatus.textContent = 'CPA dépassé (éloignement)';
+            }
+
+            const hViolated = hSep < MIN_H_SEP;
+            const vViolated = vSep < MIN_V_SEP;
+            const isConflictNow = hViolated && vViolated;
+            const isFutureConflict = !isConflictNow && cpa.tCPA > 0 && cpa.distCPA < MIN_H_SEP && vViolated;
+
+            cardHsep.className = `bg-slate-900/80 border rounded-lg p-3 transition-colors ${hViolated ? 'border-red-500/80 bg-red-950/30' : 'border-atc-border'}`;
+            cardVsep.className = `bg-slate-900/80 border rounded-lg p-3 transition-colors ${vViolated ? 'border-red-500/80 bg-red-950/30' : 'border-atc-border'}`;
+
+            statusBanner.classList.remove('status-conflict');
+            if (isConflictNow) {
+                statusBanner.className = 'w-full md:w-auto px-6 py-2 rounded-lg border-2 flex items-center justify-center gap-3 transition-colors duration-300 bg-red-950/80 border-red-500 text-red-400 status-conflict';
+                statusIcon.className = 'w-3 h-3 rounded-full bg-red-500 animate-ping';
+                statusText.textContent = 'CONFLIT / VIOLATION DE SÉPARATION';
+                return 'CONFLICT';
+            } else if (isFutureConflict) {
+                statusBanner.className = 'w-full md:w-auto px-6 py-2 rounded-lg border-2 flex items-center justify-center gap-3 transition-colors duration-300 bg-orange-950/70 border-orange-500 text-orange-400';
+                statusIcon.className = 'w-3 h-3 rounded-full bg-orange-400 animate-pulse';
+                statusText.textContent = 'ALERTE DE PROXIMITÉ (CPA PRÉDIT)';
+                return 'WARNING';
+            } else {
+                statusBanner.className = 'w-full md:w-auto px-6 py-2 rounded-lg border-2 flex items-center justify-center gap-3 transition-colors duration-300 bg-emerald-950/60 border-emerald-500 text-emerald-400';
+                statusIcon.className = 'w-3 h-3 rounded-full bg-emerald-400';
+                statusText.textContent = 'SÉPARATION ASSURÉE';
+                return 'SAFE';
+            }
+        }
+
+        function drawRadar(cpa, status) {
+            const dpr = window.devicePixelRatio || 1;
+            const w = radarCanvas.width / dpr;
+            const h = radarCanvas.height / dpr;
+            const cx = w / 2;
+            const cy = h / 2;
+
+            const pxPerNm = Math.min(w / WORLD_WIDTH_NM, h / WORLD_HEIGHT_NM);
+            const toX = nmX => cx + nmX * pxPerNm;
+            const toY = nmY => cy + nmY * pxPerNm;
+
+            radarCtx.fillStyle = '#060b12';
+            radarCtx.fillRect(0, 0, w, h);
+
+            radarCtx.strokeStyle = '#0f2136';
+            radarCtx.lineWidth = 1;
+            radarCtx.beginPath();
+            for (let x = -40; x <= 40; x += 5) { radarCtx.moveTo(toX(x), 0); radarCtx.lineTo(toX(x), h); }
+            for (let y = -30; y <= 30; y += 5) { radarCtx.moveTo(0, toY(y)); radarCtx.lineTo(w, toY(y)); }
+            radarCtx.stroke();
+
+            radarCtx.strokeStyle = '#193554';
+            radarCtx.font = '10px JetBrains Mono';
+            radarCtx.fillStyle = '#476a8a';
+            [10, 20, 30].forEach(r => {
+                radarCtx.beginPath();
+                radarCtx.arc(cx, cy, r * pxPerNm, 0, Math.PI * 2);
+                radarCtx.stroke();
+                radarCtx.fillText(`${r} NM`, cx + 4, cy - r * pxPerNm + 12);
+            });
+
+            radarCtx.strokeStyle = '#1e3a5f';
+            radarCtx.setLineDash([4, 6]);
+            radarCtx.beginPath();
+            radarCtx.moveTo(0, cy); radarCtx.lineTo(w, cy);
+            radarCtx.moveTo(cx, 0); radarCtx.lineTo(cx, h);
+            radarCtx.stroke();
+            radarCtx.setLineDash([]);
+
+            radarCtx.fillStyle = '#64748b';
+            radarCtx.font = 'bold 11px JetBrains Mono';
+            radarCtx.fillText('N 360°', cx - 18, 18);
+            radarCtx.fillText('E 090°', w - 48, cy - 6);
+            radarCtx.fillText('S 180°', cx - 18, h - 10);
+            radarCtx.fillText('O 270°', 8, cy - 6);
+
+            if (cpa.tCPA > 0) {
+                const predColor = status === 'CONFLICT' ? '#ef4444' : status === 'WARNING' ? '#f97316' : '#334155';
+                radarCtx.strokeStyle = predColor;
+                radarCtx.lineWidth = 1.5;
+                radarCtx.setLineDash([5, 5]);
+                radarCtx.beginPath();
+                radarCtx.moveTo(toX(state.A.x), toY(state.A.y));
+                radarCtx.lineTo(toX(cpa.cpaA.x), toY(cpa.cpaA.y));
+                radarCtx.stroke();
+                radarCtx.beginPath();
+                radarCtx.moveTo(toX(state.B.x), toY(state.B.y));
+                radarCtx.lineTo(toX(cpa.cpaB.x), toY(cpa.cpaB.y));
+                radarCtx.stroke();
+                radarCtx.setLineDash([]);
+
+                radarCtx.strokeStyle = predColor;
+                radarCtx.beginPath();
+                radarCtx.moveTo(toX(cpa.cpaA.x), toY(cpa.cpaA.y));
+                radarCtx.lineTo(toX(cpa.cpaB.x), toY(cpa.cpaB.y));
+                radarCtx.stroke();
+            }
+
+            ['A', 'B'].forEach(key => {
+                const ac = state[key];
+                const ax = toX(ac.x);
+                const ay = toY(ac.y);
+
+                if (ac.trail.length > 1) {
+                    radarCtx.strokeStyle = ac.color;
+                    radarCtx.globalAlpha = 0.35;
+                    radarCtx.lineWidth = 2;
+                    radarCtx.beginPath();
+                    ac.trail.forEach((pt, idx) => {
+                        if (idx === 0) radarCtx.moveTo(toX(pt.x), toY(pt.y));
+                        else radarCtx.lineTo(toX(pt.x), toY(pt.y));
+                    });
+                    radarCtx.stroke();
+                    radarCtx.globalAlpha = 1;
+                }
+
+                const rad = (ac.heading * Math.PI) / 180;
+                const vecLen = (ac.speed / 3600) * 120 * pxPerNm;
+                radarCtx.strokeStyle = ac.color;
+                radarCtx.lineWidth = 2;
+                radarCtx.beginPath();
+                radarCtx.moveTo(ax, ay);
+                radarCtx.lineTo(ax + Math.sin(rad) * vecLen, ay - Math.cos(rad) * vecLen);
+                radarCtx.stroke();
+
+                radarCtx.save();
+                radarCtx.translate(ax, ay);
+                radarCtx.rotate(rad);
+                radarCtx.fillStyle = ac.color;
+                radarCtx.beginPath();
+                radarCtx.moveTo(0, -8);
+                radarCtx.lineTo(6, 7);
+                radarCtx.lineTo(0, 4);
+                radarCtx.lineTo(-6, 7);
+                radarCtx.closePath();
+                radarCtx.fill();
+                radarCtx.restore();
+
+                radarCtx.fillStyle = '#e2e8f0';
+                radarCtx.font = 'bold 11px JetBrains Mono';
+                radarCtx.fillText(`${ac.id}`, ax + 12, ay - 6);
+                radarCtx.fillStyle = ac.color;
+                radarCtx.font = '10px JetBrains Mono';
+                radarCtx.fillText(`FL${ac.fl} ${ac.speed}kt`, ax + 12, ay + 8);
+            });
+        }
+
+        function drawVertical() {
+            const dpr = window.devicePixelRatio || 1;
+            const w = verticalCanvas.width / dpr;
+            const h = verticalCanvas.height / dpr;
+            const padL = 56, padR = 20, padT = 16, padB = 24;
+            const plotW = w - padL - padR;
+            const plotH = h - padT - padB;
+
+            verticalCtx.fillStyle = '#070e18';
+            verticalCtx.fillRect(0, 0, w, h);
+
+            const minFL = 270, maxFL = 390;
+            const flToY = fl => padT + plotH - ((fl - minFL) / (maxFL - minFL)) * plotH;
+
+            verticalCtx.strokeStyle = '#13263d';
+            verticalCtx.font = '10px JetBrains Mono';
+            verticalCtx.fillStyle = '#64748b';
+            for (let fl = 280; fl <= 380; fl += 20) {
+                const y = flToY(fl);
+                verticalCtx.beginPath();
+                verticalCtx.moveTo(padL, y);
+                verticalCtx.lineTo(w - padR, y);
+                verticalCtx.stroke();
+                verticalCtx.fillText(`FL${fl}`, 8, y + 3);
+            }
+
+            const xToPlot = nmX => padL + ((nmX + 30) / 60) * plotW;
+
+            ['A', 'B'].forEach(key => {
+                const ac = state[key];
+                const px = xToPlot(ac.x);
+                const py = flToY(ac.fl);
+
+                verticalCtx.fillStyle = ac.color;
+                verticalCtx.beginPath();
+                verticalCtx.arc(px, py, 6, 0, Math.PI * 2);
+                verticalCtx.fill();
+
+                verticalCtx.fillStyle = '#e2e8f0';
+                verticalCtx.font = 'bold 11px JetBrains Mono';
+                verticalCtx.fillText(`${ac.id} (FL${ac.fl})`, px + 10, py + 4);
+            });
+        }
+
+        function loop(now) {
+            const dt = Math.min(0.1, (now - lastFrameTime) / 1000);
+            lastFrameTime = now;
+
+            update(dt);
+            const cpa = calculateCPA(state.A, state.B);
+            const status = updateTelemetry(cpa);
+            drawRadar(cpa, status);
+            drawVertical();
+
+            requestAnimationFrame(loop);
+        }
+
+        resizeCanvases();
+        updateLabels();
+        requestAnimationFrame(loop);
+    </script>
+</body>
+</html>
